@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三帧点云速率预测 · 离线实验回放</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f8;color:#142c42;font:14px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1240px,96%);margin:26px auto}header,.row,nav,.label{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:26px;letter-spacing:1px}h2{font-size:17px}small,.muted,footer{color:#566e82;font-size:13px}
+.eyebrow{font-size:12px;letter-spacing:2px;color:#047568;font-weight:bold}
+button,select{font:inherit;font-weight:500;color:inherit;background:white;border:1px solid #d1dde5;border-radius:7px;padding:6px 11px;cursor:pointer}
+button:hover,select:hover{border-color:#088279}button:disabled{opacity:.45;cursor:default}button.active,.primary{background:#106961;color:white;border-color:#106961}
+nav,section{background:white;border:1px solid #dbe3eb;border-radius:14px;overflow:hidden;box-shadow:0 3px 7px #23456504}
+nav{margin:18px 0;padding:13px 17px}nav strong{font-size:18px}nav input{flex:1;min-width:110px;accent-color:#117c71;cursor:ew-resize}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{padding:18px 21px;min-width:0}.scene{background:#10273b;border-color:#10273b;color:white;padding:0;display:flex;flex-direction:column}
+.scene>.row{padding:15px 19px}.scene small{color:#b8cfdf}.scene button{background:#203d53;border-color:#3a576d;color:#deefff;font-size:13px}.scene .active{color:#71edd1;border-color:#66d9bf}
+canvas{display:block;width:100%;height:183px;touch-action:pan-y}#world{height:261px;flex:1 1 260px;min-height:250px}
+#trend{height:213px;cursor:crosshair}#sampleplot{height:160px}.stats{display:flex;gap:10px;margin:16px 0 9px}.stats>div{flex:1;padding:8px 12px;border-radius:9px;background:#f2f5f8}.stats strong{display:block;font-size:23px;letter-spacing:.3px}
+.u{color:#275ca9}.a{color:#ae4c16}.chip{height:10px;width:10px;display:inline-block;background:currentColor;margin-right:6px;border-radius:50%}
+.hint{margin-top:8px;font-size:13px;color:#4b6276}.stats .u{background:#f0f5fb}.stats .a{background:#fff4ed}table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+th,td{padding:8px 5px;text-align:right;border-bottom:1px solid #e4ebf1}th{background:#f4f7fa;color:#455d70;font-size:12px}td:first-child,th:first-child{text-align:left}.scroll{overflow-x:auto;margin-top:15px}
+.bar{position:relative;display:block;background:#e8eef2;min-width:50px;height:7px;border-radius:3px;margin-top:4px}.bar i{display:block;background:#218477;height:100%;border-radius:3px} .bar:after{content:'';position:absolute;left:50%;height:13px;top:-3px;width:1px;background:#244259}
+#summary{grid-column:1/-1}.split{display:grid;grid-template-columns:1.08fr 1fr;gap:24px;align-items:center}.tag{color:#126b62;background:#e5f6f2;border-radius:5px;padding:4px 8px;font-size:12px}
+footer{margin:15px 0 32px;text-align:center}.legend{display:flex;gap:16px;font-size:13px;margin-top:11px}.legend b:before{content:"";display:inline-block;border-top:2px solid;margin:0 6px 4px 0;width:20px}.legend .u:before{border-top-style:dashed}
+@media(max-width:900px){.grid,.split{grid-template-columns:1fr}main{max-width:680px}.split{gap:10px}nav input{order:10;flex-basis:100%}}
+@media(max-width:500px){main{margin:14px auto;width:95%}h1{font-size:21px}h2{font-size:16px}.stats{gap:5px}.stats>div{padding:7px}.stats strong{font-size:18px}nav,section,.scene>.row{padding:13px}button,select{font-size:13px;padding:5px 8px}.row{gap:6px}#world{min-height:200px;flex-basis:200px}td,th{padding:7px 4px}.grid{gap:12px}.muted,small,.hint{font-size:12px}}
+@media print{body{background:white}*{print-color-adjust:exact}section{break-inside:avoid}button,input{display:none}}
+</style></head>
+<body><main>
+<header><div><div class="eyebrow">深度学习　 /　递归自我改进实验</div><h1>三帧点云速率预测</h1></div>
+<div class="row"><label>训练种子　<select id="seed" aria-label="训练种子"><option value="">全部种子均值</option></select></label><button id="reset">重置</button></div></header>
+<nav><button class="primary" id="go">▶ 回放训练</button><strong id="round"></strong><input id="pos" aria-label="选择训练轮次" type="range" min="0" step="1">
+<span id="budget" class="muted"></span><div class="row"><button id="start">初始</button><button id="six">第 6 轮</button><button id="end">末轮</button></div></nav>
+<div class="grid">
+<section class="scene"><div class="row"><div><h2>机械臂工作区</h2><small>机械臂仅作场景示意，未运行控制或碰撞仿真</small></div><button id="zoom">放大点云</button></div>
+<canvas id="world" aria-label="模拟障碍球三帧点云及插值轨迹"></canvas><div class="row"><div class="row"><button id="motion">暂停</button><button data-f="0">0.0 s</button><button data-f="1">0.1 s</button><button data-f="2">0.2 s</button></div><small>球心插值，放慢 12 倍</small></div></section>
+<section><div class="row"><h2>单条样本的预测 <small>m/s</small></h2><select id="sample" aria-label="选择点云样本"></select></div>
+<div class="stats"><div>真实速率<strong id="truth"></strong></div><div class="u">均匀采样<strong id="uval"></strong></div><div class="a">自适应采样<strong id="aval"></strong></div></div>
+<canvas id="sampleplot" aria-label="两组模型预测值与真实速率随训练轮数变化"></canvas>
+<p class="hint" id="caseinfo"></p></section>
+<section><div class="row"><h2>训练过程</h2><div class="row"><select id="metric" aria-label="曲线指标"><option value="mae">反馈集整体 MAE</option><option value="worst">反馈集最差段 MAE</option><option value="train_mse">训练集 MSE</option></select><button id="focus">放大后段</button></div></div>
+<div class="legend"><b class="u" id="uleg"></b><b class="a" id="aleg"></b></div><canvas id="trend" aria-label="单击曲线跳转轮次"></canvas><p class="hint" id="explain"></p></section>
+<section><div class="row"><h2>误差如何改变采样</h2><span class="tag" id="step"></span></div>
+<div class="scroll"><table id="counts"></table></div><p id="decision" class="hint"></p></section>
+<section id="summary"><div class="row"><h2>独立测试 <small>误差越小越好，单位 m/s</small></h2><span class="tag">只评估留存模型，测试数据不参与采样</span></div>
+<div class="split"><div><div class="scroll"><table id="results"></table></div><p class="hint" id="take"></p></div>
+<div><div class="row"><b>各速率段测试 MAE</b><select aria-label="测试轮次" id="testRound"></select></div><canvas id="bars" aria-label="测试集的分段误差对比"></canvas></div></div></section>
+</div><footer>离线回放只读取实验记录。重新训练请运行 python demo.py。点云来自合成球体，每帧 32 点，帧间隔 0.1 秒。</footer></main>
+<script>
+const DATA=/*REPORT_DATA*/null;
+if(!DATA){document.querySelector('main').textContent='这是模板。运行 python demo.py 后，请打开结果目录中的 index.html。'}else{
+const $=id=>document.getElementById(id),{history:hist,test,cases}=DATA;
+const N=Math.max(...hist.map(x=>+x.round)),seeds=[...new Set(hist.map(x=>x.seed))],checks=[...new Set(test.map(x=>+x.round))];
+const bins=['0.0–0.2','0.2–0.4','0.4–0.6','0.6–0.8'],blue='#275ca9',red='#c45720',green='#087465',slate='#556c81';
+const avg=(a,f=x=>+x)=>a.reduce((s,r)=>s+f(r),0)/a.length,fmt=(x,d=5)=>Number.isFinite(x)?x.toFixed(d):'—',pct=x=>(x>0?'+':'')+fmt(x*100,2)+'%';
+let R=N,U,A,ci=3,timer=null,tail=false,large=false,moving=!matchMedia('(prefers-reduced-motion: reduce)').matches,phase=0,stamp=performance.now(),graph;
+seeds.forEach(v=>$('seed').add(new Option('种子 '+v,v)));
+checks.forEach(v=>$('testRound').add(new Option('第 '+v+' 轮',v)));
+$('testRound').value=N;
+bins.forEach((v,i)=>$('sample').add(new Option('样本 '+(i+1)+'　'+v+' m/s',i)));
+$('sample').value=ci;$('pos').max=N;$('six').disabled=N<6;$('focus').disabled=N<8;
+const match=r=>!$('seed').value||r.seed===$('seed').value;
+function meanRows(a){return Object.fromEntries(Object.keys(a[0]).map(k=>[k,a[0][k]===''?NaN:avg(a,x=>+x[k])]))}
+function aggregate(){
+ const sub=hist.filter(match),series=g=>Array.from({length:N+1},(_,i)=>meanRows(sub.filter(x=>x.group===g&&+x.round===i)));
+ U=series('uniform');A=series('adaptive');results()
+}
+function canvas(id){
+ const el=$(id),w=el.clientWidth,h=el.clientHeight,d=Math.min(3,devicePixelRatio||1),g=el.getContext('2d');
+ if(el.width!==Math.round(w*d)||el.height!==Math.round(h*d)){el.width=Math.round(w*d);el.height=Math.round(h*d)}
+ g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.font='12px "Segoe UI","Microsoft YaHei"';g.lineJoin=g.lineCap='round';
+ return [g,w,h]
+}
+function line(g,x,y,u,v,c,width=1){g.strokeStyle=c;g.lineWidth=width;g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()}
+function dot(g,x,y,r,c){g.beginPath();g.arc(x,y,r,0,2*Math.PI);g.fillStyle=c;g.fill()}
+function plot(id,k,truth){
+ const [g,w,h]=canvas(id),isSample=id==='sampleplot',l=55,b=h-25,t=12,z=w-15,first=isSample?0:tail?6:k==='train_mse'?1:0;
+ const list=[U,A].flatMap(s=>s.slice(first).map(x=>x[k]));if(isSample)list.push(truth);
+ const low=first>=6?Math.max(0,Math.min(...list)*.9):0,hi=Math.max(...list)*1.08+1e-6;
+ const x=i=>l+(z-l)*(i-first)/Math.max(1,N-first),y=v=>b-(b-t)*(v-low)/(hi-low);
+ if(!isSample)graph={l,z,first};
+ g.textAlign='right';g.fillStyle=slate;
+ for(let j=0;j<=4;j++){const q=low+(hi-low)*j/4;line(g,l,y(q),z,y(q),'#e3ebf0');g.fillText(fmt(q,hi<.01?5:hi<.1?3:2),l-8,y(q)+4)}
+ g.textAlign='center';
+ const ticks=Math.min(N-first,w<420?4:6);
+ for(let j=0;j<=ticks;j++){const i=first+Math.round(j*(N-first)/Math.max(1,ticks));g.fillText('R'+i,x(i),b+19)}
+ if(isSample){line(g,l,y(truth),z,y(truth),green,1.6)}
+ if(R>=first){line(g,x(R),t,x(R),b,'#879baa');g.fillStyle='#e7edf455';g.fillRect(x(R),t,z-x(R),b-t)}
+ for(const [s,c] of [[U,blue],[A,red]]){
+   g.setLineDash(s===U?[5,4]:[]);
+   for(let i=first+1;i<=N;i++){g.globalAlpha=i<=R?1:.37;line(g,x(i-1),y(s[i-1][k]),x(i),y(s[i][k]),c,2.2)}
+   g.setLineDash([]);g.globalAlpha=1;
+   if(R>=first){dot(g,x(R),y(s[R][k]),s===U?5:3.2,c)}
+ }
+}
+function results(){
+ const sub=test.filter(match),get=(r,v)=>sub.filter(x=>+x.round===r&&x.group===v);
+ let s='<tr><th>轮次 / MAE</th><th class="u">均匀</th><th class="a">自适应</th><th>相对变化</th><th>改善数</th></tr>';
+ for(const r of checks){
+  const u=get(r,'uniform'),a=get(r,'adaptive');
+  for(const k of ['mae','worst']){
+    const v=avg(u,x=>+x[k]),q=avg(a,x=>+x[k]),wins=a.filter(x=>+x[k]<+u.find(y=>y.seed===x.seed)[k]).length;
+    s+='<tr><td>R'+r+(k==='mae'?' 整体':' 最差段')+'</td><td>'+fmt(v)+'</td><td>'+fmt(q)+'</td><td style="color:'+(q<v?green:red)+'">'+pct(q/v-1)+'</td><td>'+wins+' / '+u.length+'</td></tr>'
+  }
+ }
+ $('results').innerHTML=s;
+ $('take').textContent=(checks.length>1?'从 R6 到 R'+N+'，整体误差的变化为均匀组 '+pct(avg(get(N,'uniform'),x=>+x.mae)/avg(get(6,'uniform'),x=>+x.mae)-1)+'、自适应组 '+pct(avg(get(N,'adaptive'),x=>+x.mae)/avg(get(6,'adaptive'),x=>+x.mae)-1)+'。':'')+'表内比较同一轮的两种采样方法。最差段先对各个种子取最大值，再求均值。';
+ const r=+$('testRound').value,[g,w,h]=canvas('bars'),u=meanRows(get(r,'uniform')),a=meanRows(get(r,'adaptive')),X=w-60;
+ const norm=(X-74)/Math.max(...bins.flatMap((_,i)=>[u['e'+i],a['e'+i]]));
+ bins.forEach((v,i)=>{const y=10+i*41;g.fillStyle=slate;g.fillText(v,0,y+16);
+ for(const [j,d,c] of [[0,u,blue],[1,a,red]]){const q=d['e'+i];g.fillStyle=c;g.fillRect(72,y+j*13,q*norm,9);g.fillText(fmt(q),77+q*norm,y+j*13+9)}})
+ g.fillStyle=slate;g.fillText('速率段 (m/s)',0,h-3);g.fillStyle=blue;g.fillText('■ 均匀',w-128,h-3);g.fillStyle=red;g.fillText('■ 自适应',w-70,h-3)
+}
+function decide(){
+ const i=Math.min(R,N-1),a=A[i],b=A[i+1],all=!$('seed').value;
+ $('step').textContent='R'+i+' → R'+(i+1)+(R===N?'　末次更新':'');
+ $('counts').innerHTML='<tr><th>速率段</th><th>本轮 MAE</th><th>下轮目标</th><th>实采'+(all?'均值':'数')+'</th><th>下轮 MAE</th></tr>'+bins.map((v,j)=>'<tr><td>'+v+'</td><td>'+fmt(a['e'+j])+'</td><td>'+fmt(a['p'+j]*100,2)+'%<span class="bar"><i style="width:'+Math.min(100,a['p'+j]*200)+'%"></i></span></td><td>'+fmt(b['n'+j],all?1:0)+'</td><td>'+fmt(b['e'+j])+'</td></tr>').join('');
+ $('decision').textContent=(i?'自适应组把 35% 均分，65% 按各段误差比例分配。':'首轮两组均匀采样。')+'竖线代表均匀组的 25%（512 条）。每个模型合计 2,048 条。'+(all?'各模型先独立取整再求均值。':'')+(R===N?'已达预算，停止更新。':'')
+}
+function select(i){
+ R=Math.max(0,Math.min(i,N));if(R<6)tail=false;
+ $('pos').value=R;$('round').textContent='R'+R+' / '+N;$('budget').textContent='每个模型已更新 '+U[R].updates+' 次';
+ $('focus').textContent=tail?'查看全程':'放大后段';
+ const c=cases[ci],v='pred'+ci,k=$('metric').value;
+ $('truth').textContent=fmt(c.speed,4);$('uval').textContent=fmt(U[R][v],4);$('aval').textContent=fmt(A[R][v],4);
+ $('caseinfo').textContent='绿线为真值。每段固定取首条合成反馈样本，三帧内球心共移动 '+fmt(c.speed*200,2)+' mm。'+($('seed').value?'':'预测值为五个模型的均值。');
+ $('uleg').textContent='均匀　'+fmt(U[R][k]);$('aleg').textContent='自适应　'+fmt(A[R][k]);
+ $('explain').textContent=(k==='train_mse'?'每轮 32 批训练均方误差的均值，单位 (m/s)²。初始模型没有训练损失。':'固定反馈集上的平均绝对误差，单位 m/s。')+'点击曲线可跳转至对应轮次。';
+ plot('sampleplot',v,c.speed);plot('trend',k);decide()
+}
+function pause(){clearInterval(timer);timer=null;$('go').textContent='▶ 回放训练'}
+$('go').onclick=()=>{if(timer)return pause();if(R===N)select(0);$('go').textContent='Ⅱ 暂停回放';timer=setInterval(()=>{select(R+1);if(R===N)pause()},650)};
+$('seed').onchange=()=>{aggregate();select(R)};$('pos').oninput=()=>{pause();select(+$('pos').value)};
+$('metric').onchange=()=>select(R);$('testRound').onchange=results;
+$('focus').onclick=()=>{pause();tail=!tail;select(Math.max(6,R))};
+$('trend').onclick=e=>{pause();select(Math.max(graph.first,Math.round(graph.first+(e.offsetX-graph.l)*(N-graph.first)/(graph.z-graph.l))))};
+for(const [v,r] of [['six',6],['start',0],['end',N]])$(v).onclick=()=>{pause();select(r)};
+// 正交投影。相机沿球体运动方向对齐，平移、旋转和统一缩放均保留相对几何关系。
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),unit=a=>a.map(x=>x/Math.hypot(...a)),dot3=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function arm(g){
+ const dark='#112635',silver=['#647d8c','#eff6fb','#b6c5cd','#647584'],gold=['#b55116','#ffb344','#f79428','#c0611a'];
+ function metal(y,h,c){const m=g.createLinearGradient(0,y,0,y+h);c.forEach((v,j)=>m.addColorStop([0,.23,.67,1][j],v));return m}
+ function box(x,y,w,h,r,c){g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+ function link(a,b,d,palette){
+   g.save();g.translate(...a);g.rotate(Math.atan2(b[1]-a[1],b[0]-a[0]));
+   const w=Math.hypot(b[1]-a[1],b[0]-a[0]);
+   box(-4,-d/2+4,w+10,d,d/3,dark);box(-4,-d/2,w+8,d,d/3,metal(-d/2,d,palette));
+   box(w*.21,-d*.18,w*.56,d*.34,d*.12,'#00000027');line(g,w*.22,-d*.15,w*.74,-d*.15,'#ffffff7d',1);g.restore()
+ }
+ function joint(a,r){
+   g.save();g.translate(...a);dot(g,3,4,r+2,'#0b1c29');dot(g,0,0,r,metal(-r,2*r,silver));dot(g,0,0,r*.83,'#142a3c');
+   dot(g,0,0,r*.61,metal(-r,r*2,['#617482','#4a6273','#2f4050','#0e2535']));dot(g,0,0,r*.33,'#0e2535');dot(g,0,0,r*.21,'#718a9a');
+   for(let j=0;j<6;j++)dot(g,.73*r*Math.cos(j*Math.PI/3),.73*r*Math.sin(j*Math.PI/3),r*.048,'#e2edf4');g.restore()
+ }
+ const a=[111,177],b=[166,51],c=[278,98],d=[307,133];
+ g.fillStyle='#07162288';g.beginPath();g.ellipse(145,228,113,15,-.035,0,Math.PI*2);g.fill();
+ box(46,213,135,16,6,metal(212,16,silver));box(59,202,105,16,7,'#0b1a27');box(65,193,95,18,4,metal(193,18,gold));
+ box(78,169,67,28,7,metal(169,28,silver));
+ g.beginPath();g.moveTo(92,183);g.bezierCurveTo(30,90,109,11,175,35);g.bezierCurveTo(243,29,271,61,288,100);g.lineWidth=7;g.strokeStyle='#081724';g.stroke();
+ g.strokeStyle='#638090';g.lineWidth=1.25;g.stroke();
+ link(a,b,47,gold);link(b,c,37,silver);link(c,d,26,gold);
+ g.save();g.translate(...d);g.rotate(-.09);box(0,-12,32,24,5,metal(-12,24,silver));box(23,-18,13,36,3,'#657d90');
+ for(const f of [-1,1]){g.save();g.scale(1,f);line(g,31,12,48,20,'#c6d5dc',7);line(g,48,20,63,20,'#dce7ed',7);box(58,13,10,10,2,'#577386');g.restore()}g.restore();
+ joint(a,32);joint(b,29);joint(c,21);joint(d,14)
+}
+function scene(){
+ const [g,w,h]=canvas('world'),c=cases[ci],t=Math.min(2,phase),f=Math.round(t),C=c.centers;
+ if(w<100||h<100)return;
+ const grad=g.createRadialGradient(.68*w,.48*h,5,.68*w,.48*h,w*.85);grad.addColorStop(0,'#1b4258');grad.addColorStop(1,'#0b1e31');g.fillStyle=grad;g.fillRect(0,0,w,h);
+ for(let i=-14;i<16;i++){const a=i*39;line(g,a,h,a+w*.53,h*.53,'#92bfd31c');line(g,a,h,a-w*.19,h*.53,'#92bfd31c')}
+ for(let i=0;i<9;i++)line(g,0,h*(.53+.024*i+.004*i*i),w,h*(.53+.024*i+.004*i*i),'#92bfd31c');
+ const scale=Math.min(w/596,h/254);if(!large){g.save();g.translate((w-596*scale)/2,(h-254*scale)/2);g.scale(scale,scale);arm(g);g.restore()}
+ const ex=unit(sub(C[2],C[0])),ez=unit(cross(ex,Math.abs(ex[2])<.99?[0,0,1]:[0,1,0])),ey=cross(ez,ex);
+ const k=large?Math.min((w-50)/(c.speed*.2+.126),(h-62)/(.112+c.speed*.055)):579*scale;
+ const ox=large?w*.5:w*.5+166*scale,oy=h*.5,theta=-.34;
+ function project(p){const v=sub(p,C[1]),u=dot3(v,ex),b=dot3(v,ey);return [ox+k*(u*Math.cos(theta)-b*Math.sin(theta)),oy+k*(b*Math.cos(theta)+u*Math.sin(theta)),dot3(v,ez)]}
+ const ctr=C.map(project),col=['#7fd5ff','#64f0c7','#ffc36a'],r=.04*k;
+ const x=ctr[0][0]+(ctr[2][0]-ctr[0][0])*t/2,y=ctr[0][1]+(ctr[2][1]-ctr[0][1])*t/2;
+ const light=g.createRadialGradient(x-r*.34,y-r*.4,1,x,y,r);light.addColorStop(0,'#f5fbff72');light.addColorStop(.52,'#49d9df28');light.addColorStop(1,'#28b3b746');dot(g,x,y,r,light);
+ g.lineWidth=1.2;g.strokeStyle='#ddffffab';g.stroke();g.setLineDash([4,4]);line(g,...ctr[0].slice(0,2),...ctr[2].slice(0,2),'#eaffff9c');g.setLineDash([]);
+ const points=c.points.flatMap((cloud,i)=>cloud.map(v=>[...project(v),i])).sort((p,q)=>p[2]-q[2]);
+ for(const [px,py,d,i] of points){g.globalAlpha=(i===f?1:.58)*(.83+d*3.5);dot(g,px,py,large?(i===f?3.6:2.7):(i===f?2.35:1.7),col[i])}
+ g.globalAlpha=1;
+ for(const [i,[px,py]] of ctr.entries()){
+  if(large){const z=c.points[i].reduce((a,v)=>a.map((n,j)=>n+v[j]/c.points[i].length),[0,0,0]),[u,v]=project(z);
+    for(const [color,width] of [['#0b2433',4.5],[col[i],2]]){line(g,u-6,v,u+6,v,color,width);line(g,u,v-6,u,v+6,color,width)}}
+ }
+ g.font='12px "Segoe UI","Microsoft YaHei"';g.fillStyle='#d8e7ef';
+ if(!large){const px=ox+4,py=oy-r-.1*c.speed*k*.34-15;line(g,ox,py+10,px,py,'#b0dfe8');line(g,px,py,px+53,py,'#b0dfe8');g.fillText('球体点云',px,py-6)}
+ else{g.fillText('＋ 观测质心',14,19);const len=k*.02;line(g,w-16-len,16,w-16,16,'#d8e7ef',1.5);g.textAlign='right';g.fillText('20 mm',w-23-len,20)}
+ for(let j=0;j<3;j++){const u=w-(3-j)*65-5;dot(g,u,h-15,j===f?4:3,col[j]);g.fillStyle=col[j];g.textAlign='left';g.fillText((j*.1).toFixed(1)+' s',u+9,h-11)}
+ document.querySelectorAll('[data-f]').forEach(b=>b.classList.toggle('active',+b.dataset.f===f));
+ $('motion').textContent=moving?'暂停':'播放'
+}
+function frame(t){if(moving&&t-stamp>=33){phase=(phase+(t-stamp)/1200)%2.6;stamp=t;scene()}requestAnimationFrame(frame)}
+$('motion').onclick=()=>{moving=!moving;stamp=performance.now();scene()};
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{phase=+b.dataset.f;moving=false;scene()});
+$('zoom').onclick=()=>{large=!large;$('zoom').textContent=large?'工作区全景':'放大点云';scene()};
+$('sample').onchange=()=>{ci=+$('sample').value;phase=0;scene();select(R)};
+$('reset').onclick=()=>{pause();tail=false;$('seed').value='';$('metric').value='mae';$('sample').value=ci=3;$('testRound').value=N;phase=0;if(large)$('zoom').click();aggregate();select(N);scene()};
+window.addEventListener('resize',()=>{select(R);results();scene()});aggregate();select(N);scene();requestAnimationFrame(frame)
+}
+</script></body></html>
